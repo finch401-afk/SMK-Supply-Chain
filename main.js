@@ -278,3 +278,104 @@ document.addEventListener('click', function (e) {
   });
   dlg.addEventListener('close', function () { img.removeAttribute('src'); });
 })();
+
+/* Home hero carousel: the video plays first, then the introduction slides in.
+   Visitors can swipe, scroll sideways or use the dots and arrows. */
+(function () {
+  var car = document.querySelector('.hero-carousel');
+  if (!car) return;
+  var rail = car.querySelector('.hero-track');
+  var slides = car.querySelectorAll('.hero-slide');
+  var dots = car.querySelectorAll('.hn-dot');
+  var prev = car.querySelector('.hn-prev');
+  var next = car.querySelector('.hn-next');
+  var v = car.querySelector('.hero-video');
+  var pauseBtn = car.querySelector('.hv-pause');
+  var soundBtn = car.querySelector('.hv-sound');
+  var skipBtn = car.querySelector('.hv-skip');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var small = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  var userPaused = false, userMuted = false, current = 0, onScreen = true, tracked = false;
+
+  if (small && v.dataset.posterMobile) v.poster = v.dataset.posterMobile;
+
+  function index() { return Math.round(rail.scrollLeft / Math.max(1, rail.clientWidth)); }
+  function go(i, instant) {
+    rail.scrollTo({ left: i * rail.clientWidth, behavior: (instant || reduce) ? 'auto' : 'smooth' });
+  }
+  function setPauseLabel() {
+    var playing = !v.paused && !v.ended;
+    pauseBtn.querySelector('span').textContent = playing ? 'Pause' : (v.ended ? 'Replay' : 'Play');
+    pauseBtn.setAttribute('aria-pressed', playing ? 'false' : 'true');
+  }
+  function setSoundLabel() {
+    soundBtn.querySelector('span').textContent = v.muted ? 'Sound on' : 'Mute';
+    soundBtn.setAttribute('aria-pressed', v.muted ? 'false' : 'true');
+  }
+  /* Try to play with sound. Browsers block sound until the visitor has clicked
+     or tapped the page, so fall back to muted and unmute on the first click. */
+  function play() {
+    if (v.ended) v.currentTime = 0;
+    if (!userMuted) v.muted = false;
+    var p = v.play();
+    if (p && p.catch) p.catch(function () {
+      v.muted = true;
+      var q = v.play();
+      if (q && q.catch) q.catch(function () { setPauseLabel(); });
+    });
+  }
+  function unmuteOnGesture(e) {
+    if (e.target.closest && e.target.closest('.hero-video-ctrl')) return;
+    if (!userMuted && current === 0 && !v.paused) v.muted = false;
+  }
+  ['click', 'keydown', 'touchend'].forEach(function (ev) {
+    document.addEventListener(ev, unmuteOnGesture, true);
+  });
+  function fit() { rail.style.height = slides[current].offsetHeight + 'px'; }
+  function sync() {
+    current = index();
+    fit();
+    dots.forEach(function (d, i) { d.setAttribute('aria-current', i === current ? 'true' : 'false'); });
+    prev.disabled = current === 0;
+    next.disabled = current === slides.length - 1;
+    if (current === 0 && onScreen && !userPaused && !reduce) play();
+    else if (current !== 0) v.pause();
+  }
+
+  var t;
+  rail.addEventListener('scroll', function () { clearTimeout(t); t = setTimeout(sync, 120); }, { passive: true });
+  window.addEventListener('resize', function () { rail.style.height = ''; fit(); go(current, true); });
+  dots.forEach(function (d, i) { d.addEventListener('click', function () { go(i); }); });
+  prev.addEventListener('click', function () { go(current - 1); });
+  next.addEventListener('click', function () { go(current + 1); });
+  skipBtn.addEventListener('click', function () { go(1); track_('skip'); });
+  soundBtn.addEventListener('click', function () {
+    v.muted = !v.muted;
+    userMuted = v.muted;
+    if (!v.muted && (v.paused || v.ended)) { userPaused = false; play(); }
+    track_(v.muted ? 'mute' : 'unmute');
+  });
+  v.addEventListener('volumechange', setSoundLabel);
+  pauseBtn.addEventListener('click', function () {
+    if (v.paused || v.ended) { userPaused = false; play(); }
+    else { userPaused = true; v.pause(); }
+  });
+  ['play', 'pause', 'ended'].forEach(function (e) { v.addEventListener(e, setPauseLabel); });
+  v.addEventListener('play', function () { if (!tracked) { tracked = true; track_('play'); } });
+  v.addEventListener('ended', function () { if (current === 0) go(1); });
+
+  function track_(action) { track('hero_video', { action: action }); }
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (entries) {
+      onScreen = entries[0].isIntersecting;
+      if (!onScreen) v.pause();
+      else if (current === 0 && !userPaused && !reduce && !v.ended) play();
+    }, { threshold: 0.3 }).observe(rail);
+  }
+
+  if (reduce) { userPaused = true; go(1, true); }
+  sync();
+  setPauseLabel();
+  setSoundLabel();
+})();
